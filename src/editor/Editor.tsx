@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   BookHeart,
   Check,
@@ -22,13 +22,16 @@ import {
   X,
 } from 'lucide-react'
 import {
+  clamp,
   createAlbum,
   createPage,
   duplicatePage,
   frame,
+  H,
   layout,
   lettering,
   uid,
+  W,
   type Album,
   type Page,
   type Item,
@@ -44,6 +47,21 @@ import { FlowerSettings, ItemSettings, PageSettings } from './Inspector'
 import { DecorationChoices, LayoutChoices, PageList } from './Choices'
 import './editor.css'
 
+const narrow = matchMedia('(max-width: 960px)')
+
+function wrapTab(e: KeyboardEvent, root: HTMLElement) {
+  const controls = Array.from(
+    root.querySelectorAll<HTMLElement>('button, input, select, textarea, summary'),
+  ).filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length)
+  const first = controls[0]
+  const last = controls.at(-1)
+  if (!root.contains(document.activeElement) || e.target === (e.shiftKey ? first : last)) {
+    e.preventDefault()
+    const next = e.shiftKey ? last : first
+    next?.focus()
+  }
+}
+
 type Panel = 'page' | 'flowers' | 'item' | 'layouts' | 'decorations' | 'new' | 'pages'
 type Confirm = 'album' | 'page' | 'blank'
 type EditorProps = { draft: Draft; preview: (index: number, returnToEditor: boolean) => void }
@@ -54,9 +72,16 @@ export default function Editor({ draft, preview }: EditorProps) {
   const [selected, setSelected] = useState('')
   const [panel, setPanel] = useState<Panel>('page')
   const [sheet, setSheet] = useState(false)
+  const [mobile, setMobile] = useState(narrow.matches)
+  const modal = sheet && mobile
+  const inspector = useRef<HTMLElement>(null)
+  const opener = useRef<HTMLButtonElement | null>(null)
+  const currentPage = useRef<HTMLButtonElement>(null)
   const [confirm, setConfirm] = useState<Confirm>()
   const [publishing, setPublishing] = useState(false)
   const [busy, setBusy] = useState('')
+  // A draft change prunes media that hasn't been attached to the album yet.
+  const blocked = !!busy || modal
   const [notice, setNotice] = useState('')
   const demo = [album.cover, ...album.pages].some((p) =>
     p.items.some((i) => i.kind === 'photo' && i.asset?.sample),
@@ -215,12 +240,46 @@ export default function Editor({ draft, preview }: EditorProps) {
     draft.travel(redo)
     choose('')
   }
+  useLayoutEffect(() => {
+    const resize = () => {
+      setMobile(narrow.matches)
+      if (!narrow.matches) {
+        setSheet(false)
+        setPanel((tab) => (tab === 'pages' ? 'page' : tab))
+      }
+    }
+    narrow.addEventListener('change', resize)
+    resize()
+    return () => narrow.removeEventListener('change', resize)
+  }, [])
+  useLayoutEffect(() => {
+    if (!modal) return
+    const trigger = opener.current
+    return () => {
+      if (narrow.matches) {
+        const target = trigger?.isConnected ? trigger : currentPage.current
+        target?.focus({ preventScroll: true })
+      }
+      opener.current = null
+    }
+  }, [modal])
+  useLayoutEffect(() => {
+    if (!modal || confirm || busy) return
+    const root = inspector.current!
+    if (!root.contains(document.activeElement)) root.querySelector('button')?.focus()
+  }, [modal, panel, selected, confirm, busy])
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (busy || publishing || confirm || e.isComposing) return
+      if (modal) {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          setSheet(false)
+        }
+        if (e.key === 'Tab') wrapTab(e, inspector.current!)
+        return
+      }
       if (
-        busy ||
-        publishing ||
-        confirm ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLSelectElement ||
         e.target instanceof HTMLTextAreaElement
@@ -249,14 +308,11 @@ export default function Editor({ draft, preview }: EditorProps) {
         dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp')
       if (dx || dy) {
         e.preventDefault()
-        save(
-          {
-            ...selectedItem,
-            x: selectedItem.x + dx * (e.shiftKey ? 10 : 1),
-            y: selectedItem.y + dy * (e.shiftKey ? 10 : 1),
-          },
-          'nudge',
-        )
+        const step = e.shiftKey ? 10 : 1
+        const { x, y, w, h } = selectedItem
+        const nextX = clamp(x + dx * step, -w * 0.75, W - w * 0.25)
+        const nextY = clamp(y + dy * step, -h * 0.75, H - h * 0.25)
+        if (nextX !== x || nextY !== y) save({ ...selectedItem, x: nextX, y: nextY }, 'nudge')
       }
     }
     window.addEventListener('keydown', key)
@@ -273,7 +329,7 @@ export default function Editor({ draft, preview }: EditorProps) {
         accept={cover ? 'image/*' : 'image/*,video/*'}
         onChange={(e) => upload(Array.from(e.target.files || []), targetFile.current)}
       />
-      <header className="editor-head">
+      <header className="editor-head" inert={blocked}>
         <button className="brand" aria-label="Back to album" onClick={() => preview(-1, false)}>
           <BookHeart />
           Keepsake
@@ -325,8 +381,19 @@ export default function Editor({ draft, preview }: EditorProps) {
           </button>
         </div>
       </header>
-      <aside className="page-rail">{list}</aside>
-      <div className="work">
+      {!mobile && (
+        <aside className="page-rail" inert={blocked}>
+          {list}
+        </aside>
+      )}
+      <div
+        className="work"
+        inert={blocked}
+        onClickCapture={(e) => {
+          // Tapping a button in Safari doesn't necessarily focus it.
+          if (e.target instanceof Element) opener.current = e.target.closest('button')
+        }}
+      >
         <div className="page-switch">
           <button
             className="icon"
@@ -336,7 +403,7 @@ export default function Editor({ draft, preview }: EditorProps) {
           >
             <ChevronLeft />
           </button>
-          <button className="current-page" onClick={() => show('pages')}>
+          <button ref={currentPage} className="current-page" onClick={() => show('pages')}>
             <Layers />
             {cover ? 'Cover' : 'Page ' + (index + 1) + ' of ' + album.pages.length}
           </button>
@@ -406,15 +473,22 @@ export default function Editor({ draft, preview }: EditorProps) {
           </div>
         )}
       </div>
-      {sheet && <div className="sheet-overlay" onClick={() => setSheet(false)} />}
-      <aside className={'inspector ' + (sheet ? 'shown' : '')} aria-label="Inspector">
+      {modal && <div className="sheet-overlay" onClick={() => setSheet(false)} />}
+      <aside
+        ref={inspector}
+        className={'inspector ' + (modal ? 'shown' : '')}
+        aria-label="Inspector"
+        role={modal ? 'dialog' : undefined}
+        aria-modal={modal || undefined}
+        inert={!!busy}
+      >
         <div className="inspect-head">
           <h2>{title}</h2>
           <button
             className="icon"
             aria-label="Close inspector"
             onClick={() => {
-              if (matchMedia('(max-width: 960px)').matches) setSheet(false)
+              if (modal) setSheet(false)
               else choose('')
             }}
           >
@@ -422,7 +496,7 @@ export default function Editor({ draft, preview }: EditorProps) {
           </button>
         </div>
         <div className="inspect-fields" key={p.id + panel + selected}>
-          {panel === 'pages' && list}
+          {panel === 'pages' && modal && list}
           {panel === 'page' && (
             <PageSettings
               page={p}
@@ -469,7 +543,7 @@ export default function Editor({ draft, preview }: EditorProps) {
         </div>
       </aside>
       {(notice || draft.status === 'error') && (
-        <div role="alert" className="toast">
+        <div role="alert" className="toast" inert={blocked}>
           {draft.status === 'error' ? (
             <>
               {draft.error} <button onClick={draft.retry}>Retry</button>
