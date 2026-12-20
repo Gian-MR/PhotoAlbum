@@ -156,6 +156,7 @@ test('local photo and video survive reload and work in a separate published read
   try {
     await guest.goto(url)
     await expect(guest.locator('.viewer.ready')).toBeVisible()
+    await expect(guest.getByText('See you at the beach', { exact: true })).toBeVisible()
     await expect(button(guest, 'Edit album')).toHaveCount(0)
     await expect(button(guest, 'Memories')).toHaveCount(0)
     await guest.locator('.brand').click({ clickCount: 3 })

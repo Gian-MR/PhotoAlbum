@@ -403,6 +403,7 @@ export function Viewer({ album, start = -1, onEdit, preview = false }: Props) {
       </div>
       {closed ? (
         <div className="unwrap controls" inert={intro || !!move}>
+          {reduce && !intro && album.message.trim() && <p className="cover-message">{album.message}</p>}
           <button
             className="primary"
             aria-label="Open album"
