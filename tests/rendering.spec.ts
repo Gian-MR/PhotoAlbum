@@ -1,0 +1,93 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+test.use({ reducedMotion: 'reduce' })
+
+test('only the active page picker mounts thumbnail canvases', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.goto('/')
+  await button(page, 'Edit album').click()
+  const picker = page.locator('.current-page')
+  const sheet = page.locator('.inspector .page-thumbs canvas')
+  const rail = page.locator('.page-rail .page-thumbs canvas')
+  await expect(picker).toBeVisible()
+  await expect(rail).toHaveCount(0)
+  await picker.click()
+  await expect(sheet.first()).toBeVisible()
+  await expect(rail).toHaveCount(0)
+  await button(page, 'Close inspector').click()
+  await expect(sheet).toHaveCount(0)
+  await picker.click()
+  await expect(sheet.first()).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(rail.first()).toBeVisible()
+  await expect(sheet).toHaveCount(0)
+})
+
+test('scrolling the page rail swaps canvases without moving page buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 })
+  await page.goto('/')
+  await button(page, 'Edit album').click()
+  const rail = page.locator('.page-rail .page-thumbs')
+  const cover = button(page, 'Cover')
+  const last = button(page, 'Page 4 Stay a little longer')
+  await expect(cover.locator('canvas')).toBeVisible()
+  await expect(last.locator('canvas')).toHaveCount(0)
+  const height = await rail.evaluate((list) => list.scrollHeight)
+  await last.scrollIntoViewIfNeeded()
+  await expect(last.locator('canvas')).toBeInViewport()
+  await expect(cover.locator('canvas')).toHaveCount(0)
+  expect(await rail.evaluate((list) => list.scrollHeight)).toBe(height)
+  await last.click()
+  await expect(last).toHaveAttribute('aria-pressed', 'true')
+  await cover.click()
+  await expect(cover.locator('canvas')).toBeInViewport()
+  await expect(last.locator('canvas')).toHaveCount(0)
+})
+
+test('a drag preserves upload URLs until the redo branch is discarded', async ({ page }) => {
+  await page.goto('/')
+  await button(page, 'Edit album').click()
+  await button(page, 'Page 1 To the shore').click()
+  const live = await page.evaluateHandle(() => {
+    const urls = new Set<string>()
+    const create = URL.createObjectURL.bind(URL)
+    const revoke = URL.revokeObjectURL.bind(URL)
+    URL.createObjectURL = (blob) => {
+      const url = create(blob)
+      urls.add(url)
+      return url
+    }
+    URL.revokeObjectURL = (url) => {
+      urls.delete(url)
+      revoke(url)
+    }
+    return urls
+  })
+  const count = () => live.evaluate((urls) => urls.size)
+  await page.getByLabel('Upload files').setInputFiles('src/assets/sample0.webp')
+  await expect(page.getByLabel('Memory name')).toHaveValue('sample0')
+  await expect.poll(count).toBe(2) // Original and preview.
+  const selection = page.locator('.selection')
+  const before = await selection.boundingBox()
+  if (!before) throw new Error('No selected photo')
+  await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(before.x + before.width / 2 + 50, before.y + before.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(async () => (await selection.boundingBox())?.x).toBeGreaterThan(before.x + 40)
+  await button(page, 'Undo').click()
+  await expect(button(page, 'sample0')).toBeVisible()
+  await button(page, 'Undo').click()
+  await expect(button(page, 'sample0')).toHaveCount(0)
+  expect(await count()).toBe(2)
+  await button(page, 'Redo').click()
+  await expect(button(page, 'sample0')).toBeVisible()
+  await expect(page.locator('.save-status')).toHaveText('Saved on device')
+  expect(await count()).toBe(2)
+  await button(page, 'Undo').click()
+  await page.getByLabel('Page name').fill('Another path')
+  await expect(button(page, 'Redo')).toBeDisabled()
+  await expect.poll(count).toBe(0)
+})

@@ -3,9 +3,13 @@ import { retainSources } from '../album/sources'
 import { usedSources, type Album } from '../album/model'
 import { saveAlbum } from './storage'
 
-type RecordState = { album: Album; page: number }
+type RecordState = { album: Album; page: number; sources: string[] }
 export function useDraft(initial: Album) {
-  const [current, setCurrent] = useState<RecordState>({ album: initial, page: -1 })
+  const [current, setCurrent] = useState<RecordState>(() => ({
+    album: initial,
+    page: -1,
+    sources: usedSources(initial),
+  }))
   const latest = useRef(current)
   const past = useRef<RecordState[]>([]),
     future = useRef<RecordState[]>([])
@@ -45,13 +49,19 @@ export function useDraft(initial: Album) {
   }
   function change(album: Album, page = latest.current.page, group = '') {
     const now = performance.now()
+    let sources = usedSources(album)
     if (!group || group !== last.current.name || now - last.current.at > 850) {
       past.current.push(latest.current)
       if (past.current.length > 70) past.current.shift()
+    } else {
+      // A grouped drag leaves both stacks intact. Reuse the sorted keys to skip pruning.
+      const previous = latest.current.sources
+      if (sources.length === previous.length && sources.every((key, i) => key === previous[i]))
+        sources = previous
     }
     last.current = { name: group, at: now }
     future.current = []
-    update({ album, page })
+    update({ album, page, sources })
   }
   function travel(redo: boolean) {
     const dest = (redo ? future : past).current.pop()
@@ -96,11 +106,14 @@ export function useDraft(initial: Album) {
   }, [save, status])
   useEffect(() => {
     // Prune after an operation, never while a batch of new files is being decoded.
-    const relevant = [...past.current, current, ...future.current]
-    retainSources(new Set(relevant.flatMap((s) => usedSources(s.album))))
-  }, [current.album])
+    const keys = new Set(current.sources)
+    for (const snapshot of [...past.current, ...future.current])
+      for (const key of snapshot.sources) keys.add(key)
+    retainSources(keys)
+  }, [current.sources])
   return {
-    ...current,
+    album: current.album,
+    page: current.page,
     error,
     change,
     select,

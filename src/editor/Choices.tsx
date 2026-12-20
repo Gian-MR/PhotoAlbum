@@ -1,4 +1,4 @@
-import { useMemo, useRef, useEffect } from 'react'
+import { useMemo, useRef, useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react'
 import {
   type Album,
@@ -10,6 +10,8 @@ import {
   type Decoration,
   type Item,
   type Page,
+  W,
+  H,
 } from '../album/model'
 import { PageImage } from './Artboard'
 
@@ -28,6 +30,22 @@ export function PageList({ album, index, choose, add, move, remove, duplicate }:
     const current = thumbs.current?.querySelector('[aria-pressed="true"]')
     current?.scrollIntoView({ block: 'nearest' })
   }, [index, album.pages.length])
+  const pages = [album.cover, ...album.pages]
+  const pageIds = pages.map((p) => p.id).join(',')
+  const [visible, setVisible] = useState(() => new Set<string>())
+  useEffect(() => {
+    const inView = new Set<string>()
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = entry.target.getAttribute('data-page')!
+        if (entry.isIntersecting) inView.add(id)
+        else inView.delete(id)
+      }
+      setVisible(new Set(inView))
+    })
+    thumbs.current!.querySelectorAll('[data-page]').forEach((button) => observer.observe(button))
+    return () => observer.disconnect()
+  }, [pageIds])
   return (
     <div className="page-list">
       <div className="page-list-head">
@@ -37,14 +55,19 @@ export function PageList({ album, index, choose, add, move, remove, duplicate }:
         </button>
       </div>
       <div className="page-thumbs" ref={thumbs}>
-        {[album.cover, ...album.pages].map((p, i) => (
+        {pages.map((p, i) => (
           <button
             key={p.id}
+            data-page={p.id}
             onClick={() => choose(i - 1)}
             aria-pressed={index === i - 1}
             aria-label={i ? 'Page ' + i + ' ' + p.title : 'Cover'}
           >
-            <PageImage page={p} trim={i === 0 && album.trim} small />
+            {visible.has(p.id) ? (
+              <PageImage page={p} trim={i === 0 && album.trim} small />
+            ) : (
+              <span aria-hidden style={{ width: '100%', aspectRatio: W / H, background: p.color }} />
+            )}
             <span>{i ? i + ' · ' + (p.title || 'Untitled') : 'Cover'}</span>
           </button>
         ))}
