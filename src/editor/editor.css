@@ -203,10 +203,23 @@
   overscroll-behavior: contain;
 }
 .art-inner {
+  width: max-content;
   min-width: 100%;
   min-height: 100%;
   display: flex;
   padding: 44px 44px 76px;
+}
+.art-scroll.pan-mode {
+  cursor: grab;
+  touch-action: pinch-zoom;
+}
+.art-scroll.pan-mode:active {
+  cursor: grabbing;
+}
+/* Route drags anywhere on the page to the viewport, including over handles. */
+.pan-mode .artboard,
+.pan-mode .handle {
+  pointer-events: none;
 }
 .artboard {
   position: relative;
@@ -248,8 +261,28 @@
   font-weight: 600;
   border-radius: 50%;
 }
-.art-zoom button:hover {
-  background: var(--sand);
+.art-zoom .pan-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 70px;
+  border-radius: 24px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .art-zoom button:hover:not(:disabled) {
+    background: var(--sand);
+  }
+}
+.art-zoom .pan-toggle[aria-pressed='true'] {
+  background: var(--wine);
+  color: var(--paper);
+}
+@media (any-pointer: coarse) {
+  .art-zoom button {
+    width: 44px;
+    height: 44px;
+  }
 }
 .selection {
   position: absolute;
@@ -669,14 +702,11 @@ input[type='range'] {
   .quick-edit .soft {
     min-height: 39px;
   }
-  .work:has(.quick-edit) .art-zoom {
+  .work:has(.quick-edit) .art-area[data-zoomed='false'] .art-zoom {
     display: none;
   }
-  .work:has(.quick-edit) .art-inner {
-    padding-bottom: 24px;
-  }
-  .work:has(.quick-edit) .art-area {
-    --fit: min(calc(100cqw - 48px), calc((100cqh - 61px) * 0.81818));
+  .work:has(.quick-edit) .art-area[data-zoomed='false'] .art-inner {
+    padding-bottom: 18px;
   }
   .inspector {
     display: none;
@@ -731,6 +761,15 @@ input[type='range'] {
   }
   .layer-tools button {
     height: 44px;
+  }
+}
+@media (max-width: 960px) and (min-height: 561px) {
+  /* Keep the paper under the pointer when the 56px quick-edit row appears. */
+  .work:has(.quick-edit) .art-area {
+    --fit: min(calc(100cqw - 48px), calc((100cqh + 56px - 111px) * 0.81818));
+  }
+  .work:has(.quick-edit) .art-area[data-zoomed='true'] .art-inner {
+    min-height: calc(100% + 56px);
   }
 }
 @media (max-width: 655px) {
@@ -809,6 +848,9 @@ input[type='range'] {
   }
   .art-inner {
     padding-block: 30px;
+  }
+  .art-area[data-zoomed='true'] .art-inner {
+    padding-bottom: 64px;
   }
   .quick-edit {
     position: absolute;

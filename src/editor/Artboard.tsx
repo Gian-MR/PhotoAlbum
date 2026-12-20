@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type PointerEvent as RP } from 'react'
-import { RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
+import { Hand, RotateCw, ZoomIn, ZoomOut } from 'lucide-react'
 import { clamp, hitTest, type Item, type Page, W, H, uid } from '../album/model'
 import { paint } from '../album/draw'
 import { resources } from '../album/paper'
@@ -54,10 +54,33 @@ export function Artboard({
   upload,
 }: Props) {
   const paper = useRef<HTMLDivElement>(null)
+  const viewport = useRef<HTMLDivElement>(null)
   const drag = useRef<Gesture | null>(null)
+  const pan = useRef<{ id: number; x: number; y: number } | null>(null)
+  const [panMode, setPanMode] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [over, setOver] = useState(false)
   const [guides, setGuides] = useState([false, false])
+  function changeZoom(next: number) {
+    setZoom(next)
+    if (next <= 1) setPanMode(false)
+  }
+  function startPan(e: RP<HTMLDivElement>) {
+    const view = e.currentTarget
+    if (!panMode) {
+      if (!paper.current?.contains(e.target as Node)) choose('')
+      return
+    }
+    if (e.button !== 0 || !e.isPrimary || drag.current || pan.current) return
+    e.preventDefault()
+    view.setPointerCapture(e.pointerId)
+    pan.current = { id: e.pointerId, x: e.clientX + view.scrollLeft, y: e.clientY + view.scrollTop }
+  }
+  function movePan(e: RP<HTMLDivElement>) {
+    const start = pan.current
+    if (!panMode || start?.id !== e.pointerId) return
+    e.currentTarget.scrollTo(start.x - e.clientX, start.y - e.clientY)
+  }
   function pos(e: { clientX: number; clientY: number }) {
     const box = paper.current!.getBoundingClientRect()
     return { x: (W * (e.clientX - box.left)) / box.width, y: (H * (e.clientY - box.top)) / box.height }
@@ -138,6 +161,17 @@ export function Artboard({
   return (
     <div
       className={'art-area' + (over ? ' drop' : '')}
+      data-zoomed={zoom > 1}
+      onKeyDown={(e) => {
+        if (!panMode) return
+        const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft')
+        const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp')
+        if (!dx && !dy && e.key !== 'Escape') return
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.key === 'Escape') setPanMode(false)
+        else viewport.current?.scrollBy(dx * 48, dy * 48)
+      }}
       onDragOver={(e) => {
         e.preventDefault()
         setOver(true)
@@ -154,9 +188,12 @@ export function Artboard({
       }}
     >
       <div
-        className="art-scroll"
-        onPointerDown={(e) => {
-          if (!paper.current?.contains(e.target as Node)) choose('')
+        className={'art-scroll' + (panMode ? ' pan-mode' : '')}
+        ref={viewport}
+        onPointerDown={startPan}
+        onPointerMove={movePan}
+        onLostPointerCapture={(e) => {
+          if (pan.current?.id === e.pointerId) pan.current = null
         }}
       >
         <div className="art-inner">
@@ -206,16 +243,30 @@ export function Artboard({
       </div>
       <div className="art-zoom">
         <button
+          className="pan-toggle"
+          aria-label="Pan canvas"
+          aria-pressed={panMode}
+          title="Pan canvas by dragging or using the arrow keys"
+          disabled={zoom <= 1}
+          onClick={() => setPanMode(!panMode)}
+        >
+          <Hand /> Pan
+        </button>
+        <button
           aria-label="Zoom canvas out"
           disabled={zoom <= 0.75}
-          onClick={() => setZoom(zoom - 0.25)}
+          onClick={() => changeZoom(zoom - 0.25)}
         >
           <ZoomOut />
         </button>
-        <button title="Fit page" onClick={() => setZoom(1)}>
+        <button title="Fit page" onClick={() => changeZoom(1)}>
           {zoom === 1 ? 'Fit' : Math.round(zoom * 100) + '%'}
         </button>
-        <button aria-label="Zoom canvas in" disabled={zoom >= 2.5} onClick={() => setZoom(zoom + 0.25)}>
+        <button
+          aria-label="Zoom canvas in"
+          disabled={zoom >= 2.5}
+          onClick={() => changeZoom(zoom + 0.25)}
+        >
           <ZoomIn />
         </button>
       </div>
