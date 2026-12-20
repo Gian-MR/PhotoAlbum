@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "public/reader/index.html"
+        ],
+        "createdAt": "2026-12-20T14:43:27.490Z",
+        "reason": "Astra review: DESIGN.md specifies ivory bedding in warm morning light. The generated reader uses the matching background from reader.html while the scene loads."
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "public/reader/index.html"
+        ],
+        "createdAt": "2026-12-20T14:43:27.506Z",
+        "reason": "Astra review: src/viewer/viewer.css uses sunlit keyframes and a warm title halo in the garden night scene to reflect the scene lighting."
+      }
+    ]
+  }
+}
